@@ -421,6 +421,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <label for="read" role="button" tabindex="0" id="together" class="primary">一起放烟花</label>
   </article>
 </section>
+<audio id="track" hidden loop playsinline preload="none" data-song="chunxian.mp3"></audio>
 <script>'use strict';
 function $(id){return document.getElementById(id)}
 var stage=$('stage'),sky=$('sky'),shimmer=$('shimmer'),reduced=window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)'):{matches:false};
@@ -710,69 +711,70 @@ document.documentElement.classList.add('painted');
 restart();
 })();
 </script>
-<script>// A short original music-box loop with a quiet triangle-wave accompaniment.
-let audio,master,delayBus,scoreTick,nextVoice,beat=0,playing=false;
-const chords=[[50,57,62,66],[45,52,61,64],[47,54,61,62],[43,50,57,59],[40,47,54,59],[42,49,57,61],[43,50,59,62],[45,52,59,61]];
-const melody=[
- [0,78,3],[3,76,1],[4,81,2],[7,74,1],[9,73,3],[13,76,1],[14,69,2],
- [16,71,2],[18,78,4],[23,76,1],[24,74,4],[30,71,1],[31,74,1],
- [32,78,3],[35,79,1],[36,83,2],[38,81,2],[41,76,3],[45,73,1],[46,69,2],
- [48,71,2],[51,78,1],[52,76,2],[54,74,2],[56,73,3],[61,69,2]
-];
-function voice(note,when,len,vol,tone){
- const o=audio.createOscillator(),g=audio.createGain();
- o.type=tone;o.frequency.value=440*2**((note-69)/12);
- g.gain.setValueAtTime(.0001,when);
- g.gain.exponentialRampToValueAtTime(vol,when+.025);
- g.gain.exponentialRampToValueAtTime(.0001,when+len);
- o.connect(g);g.connect(master);g.connect(delayBus);
- o.start(when);o.stop(when+len+.05);
-}
-function sequence(){
- const t=.315;
- if(nextVoice<audio.currentTime)nextVoice=audio.currentTime+.02;
- while(nextVoice<audio.currentTime+.3){
-  const c=chords[Math.floor(beat/8)],b=beat%8;
-  if(b===0||b===4)voice(c[0]-12,nextVoice,1.83,.14,'sine');
-  if(b%2===0||b===5)voice(c[[0,1,2,1,3,1,2,1][b]],nextVoice,1.48,.049,'triangle');
-  const m=melody.find(n=>n[0]===beat);
-  if(m){
-   voice(m[1],nextVoice,t*m[2]+.8,.083,'sine');
-   voice(m[1]+12,nextVoice,.45,.017,'sine');
-  }
-  nextVoice+=t;beat=(beat+1)%64;
+<script>// Full recording supplied by the sender. Load only on the first explicit tap.
+(function(){
+ var player=$('track'),button=$('music');
+ var title='《春弦》',credit='塞壬唱片-MSR / 横山克';
+ var wanted=false,serial=0,noticeTimer,loadTimer,hasStarted=false;
+ function paint(state){
+  var on=state!=='off',busy=state==='loading';
+  var action=busy?'加载中，点击取消':on?'暂停':'播放';
+  button.setAttribute('aria-pressed',String(on));
+  button.setAttribute('aria-busy',String(busy));
+  button.title=action+title+' · '+credit;
+  button.setAttribute('aria-label',button.title);
  }
-}
-function soundOff(){
- playing=false;clearInterval(scoreTick);
- if(audio&&master){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.035)}
- $('music').setAttribute('aria-pressed','false');$('music').title='开启音乐';
-}
-$('music').onclick=async()=>{
- if(playing){soundOff();return}
- try{
-  if(!audio){
-   const AudioEngine=window.AudioContext||window.webkitAudioContext;
-   audio=new AudioEngine();master=audio.createGain();master.gain.value=0;
-   master.connect(audio.destination);delayBus=audio.createDelay(.9);
-   delayBus.delayTime.value=.477;
-   const send=audio.createGain();send.gain.value=.18;delayBus.connect(send);send.connect(master);
-  }
-  await audio.resume();playing=true;
-  master.gain.setTargetAtTime(.62,audio.currentTime,.12);
-  nextVoice=audio.currentTime+.08;sequence();scoreTick=setInterval(sequence,115);
-  $('music').setAttribute('aria-pressed','true');$('music').title='关闭音乐';
- }catch(error){
-  soundOff();$('speech').textContent='请用浏览器打开，收听音乐';
-  clearTimeout(audioMessage);audioMessage=setTimeout(()=>$('speech').textContent='',3200);
+ function hint(text,time){
+  clearTimeout(noticeTimer);
+  $('speech').textContent=text;
+  if(time)noticeTimer=setTimeout(function(){$('speech').textContent=''},time);
  }
-};
-document.addEventListener('visibilitychange',()=>{
- if(audio&&playing){if(document.hidden)audio.suspend();else audio.resume().catch(soundOff)}
-});
-
-
-var audioMessage;
-if(window.AudioContext||window.webkitAudioContext)document.documentElement.classList.add("with-music");</script>
+ function cancel(){
+  ++serial;clearTimeout(loadTimer);
+  player.pause();paint('off');hint('');
+ }
+ function failed(){
+  wanted=false;cancel();hint('音乐暂时无法播放，点音符重试',3400);
+ }
+ function start(){
+  var current=++serial;
+  paint('loading');
+  clearTimeout(loadTimer);
+  loadTimer=setTimeout(function(){
+   if(current===serial&&wanted&&player.readyState<3)hint('正在加载'+title+'…',4200);
+  },850);
+  try{
+   if(!player.hasAttribute('src')||player.error){
+    player.src=player.getAttribute('data-song');
+   }
+   var request=player.play();
+   if(request&&request.catch)request.catch(function(){if(current===serial)failed()});
+  }catch(err){failed()}
+ }
+ player.addEventListener('error',function(){if(wanted&&!document.hidden)failed()});
+ player.addEventListener('playing',function(){
+  if(!wanted||document.hidden){cancel();return}
+  clearTimeout(loadTimer);paint('on');
+  if(!hasStarted)hint('♪ '+title+' · 横山克',2200);
+  else hint('');
+  hasStarted=true;
+ });
+ player.addEventListener('pause',function(){
+  if(!player.paused)return;
+  if(!document.hidden)wanted=false;
+  clearTimeout(loadTimer);paint('off');
+ });
+ button.addEventListener('click',function(){
+  wanted=!wanted;
+  if(wanted)start();else cancel();
+ });
+ document.addEventListener('visibilitychange',function(){
+  if(!wanted)return;
+  if(document.hidden)cancel();else start();
+ });
+ paint('off');
+ document.documentElement.classList.add('with-music');
+})();
+</script>
 </body>
 </html>
